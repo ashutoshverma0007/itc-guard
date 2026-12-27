@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
 
-from itcguard import agent, db
+from itcguard import agent, db, ui
 from itcguard import matching as m
 
 ROOT = Path(__file__).parent
@@ -39,6 +39,10 @@ st.session_state.setdefault("session", uuid.uuid4().hex)
 st.session_state.setdefault("ai_calls", 0)
 st.session_state.setdefault("drafts", {})
 
+st.html(ui.PAGE_CSS)
+st.html('<div class="progress"></div>')
+if st.session_state.pop("celebrate", False):
+    st.html(ui.leaves())
 st.title("ITC Guard")
 st.write("Compare your purchase register with GSTR-2B, see GST input tax credit at risk, "
          "and record your decision on each follow-up.")
@@ -49,7 +53,7 @@ with st.sidebar:
     up_portal = st.file_uploader("gstr2b.csv", type="csv")
     if st.button("Load sample data (synthetic)", width="stretch"):
         st.session_state.sample = True
-    tolerance = st.number_input("Rounding tolerance (Rs)", 0.0, 100.0, 1.0, 0.5)
+    tolerance = st.slider("Rounding tolerance (Rs)", 0.0, 100.0, 1.0, 0.5)
 
 api_key = secret("GEMINI_API_KEY")
 if not api_key:
@@ -82,12 +86,8 @@ if book_errors or portal_errors:
                "incomplete, for example a skipped GSTR-2B row can look like a missing invoice.")
     st.dataframe(pd.DataFrame(book_errors + portal_errors), hide_index=True)
 
-t = m.totals(results)
-a, b, c, d = st.columns(4)
-a.metric("Results", t["invoices"])
-b.metric("Exceptions", t["exceptions"])
-c.metric("ITC at risk", f"Rs {t['at_risk']:,.2f}")
-d.metric("Other amounts to review", f"Rs {t['review']:,.2f}")
+exception_cards = [r for r in results if r["category"] != m.MATCHED]
+st.iframe(ui.board(m.totals(results), exception_cards), height=440)
 
 frame = m.to_frame(results)
 present = sorted(frame["category"].unique())
@@ -147,6 +147,7 @@ if exceptions:
     for column, label, decision in ((yes, "Approve", "approved"), (no, "Reject", "rejected")):
         if column.button(label, key=f"{decision}:{key}", width="stretch"):
             db.log_decision(DB_PATH, st.session_state.session, dataset, r, decision, edited)
+            st.session_state.celebrate = decision == "approved"
             st.rerun()
     st.caption("Approving only records your decision. Nothing is sent.")
 

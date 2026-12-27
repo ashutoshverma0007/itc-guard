@@ -5,7 +5,8 @@ import pytest
 from google.genai import types
 from streamlit.testing.v1 import AppTest
 
-from itcguard import agent, db
+from itcguard import agent, db, ui
+from itcguard.matching import totals
 from tests.test_matching import inv, run
 
 APP = str(Path(__file__).parent.parent / "app.py")
@@ -54,7 +55,13 @@ def test_app_without_key(monkeypatch):
     assert not app.error and not app.exception
     app.sidebar.button[0].click().run()
     assert not app.error and not app.exception
-    assert [x.value for x in app.metric][2] == "Rs 6,390.00"
     next(b for b in app.button if b.label == "Approve").click().run()
     assert not app.exception
     assert any("approved" in i.value for i in app.info)
+
+
+def test_board_shows_total_and_escapes_names():
+    rows = results()
+    rows[0]["supplier_name"] = "<script>alert(1)</script>"
+    html = ui.board(totals(rows), rows)
+    assert 'data-to="180.00"' in html and "<script>alert" not in html
